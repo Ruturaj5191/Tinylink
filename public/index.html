@@ -1,0 +1,143 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>TinyLink - Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-50 text-slate-900">
+  <header class="bg-white shadow p-4">
+    <div class="max-w-4xl mx-auto">
+      <h1 class="text-2xl font-semibold">TinyLink</h1>
+      <p class="text-sm text-slate-600">Shorten URLs, view clicks, and manage links.</p>
+    </div>
+  </header>
+
+  <main class="max-w-4xl mx-auto p-4">
+    <section class="bg-white p-4 rounded shadow">
+      <h2 class="text-lg font-medium mb-2">Create a short link</h2>
+      <form id="createForm" class="space-y-2">
+        <div>
+          <label class="block text-sm">Target URL</label>
+          <input id="url" type="url" placeholder="https://example.com/long/path" required class="w-full border rounded px-3 py-2" />
+          <p id="urlError" class="text-red-600 text-sm hidden"></p>
+        </div>
+        <div>
+          <label class="block text-sm">Custom code (optional, 6-8 alphanumeric)</label>
+          <input id="code" type="text" placeholder="abc123" class="w-full border rounded px-3 py-2" />
+          <p id="codeError" class="text-red-600 text-sm hidden"></p>
+        </div>
+        <div>
+          <button id="createBtn" class="bg-blue-600 text-white px-4 py-2 rounded">Create</button>
+        </div>
+        <p id="createMsg" class="text-sm"></p>
+      </form>
+    </section>
+
+    <section class="mt-6 bg-white p-4 rounded shadow">
+      <h2 class="text-lg font-medium mb-2">Links</h2>
+      <input id="search" placeholder="Search by code or URL" class="w-full border rounded px-3 py-2 mb-3" />
+      <div id="linksContainer">Loading...</div>
+    </section>
+  </main>
+
+  <script>
+    const apiBase = '';
+
+    function escapeHtml(s){ return s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;'); }
+
+    async function loadLinks(){
+      const container = document.getElementById('linksContainer');
+      container.innerText = 'Loading...';
+      try {
+        const res = await fetch('/api/links');
+        const data = await res.json();
+        if (!Array.isArray(data) || data.length === 0) {
+          container.innerHTML = '<p class="text-sm text-slate-600">No links yet.</p>';
+          return;
+        }
+        const rows = data.map(l => {
+          const urlShort = l.url.length > 60 ? escapeHtml(l.url.slice(0,57)) + '...' : escapeHtml(l.url);
+          return `<div class="flex items-center justify-between border-b py-2">
+            <div class="flex-1 min-w-0">
+              <div class="font-medium"><a href="/${l.code}" target="_blank" class="text-blue-600">${l.code}</a></div>
+              <div class="text-sm text-slate-600">${urlShort}</div>
+            </div>
+            <div class="w-48 text-right text-sm text-slate-700">
+              <div>Clicks: ${l.clicks}</div>
+              <div>Last: ${l.last_clicked || '-'}</div>
+              <div class="mt-2">
+                <button data-code="${l.code}" class="deleteBtn bg-red-500 text-white px-2 py-1 rounded text-xs">Delete</button>
+                <button data-code="${l.code}" class="copyBtn bg-slate-200 px-2 py-1 rounded text-xs ml-2">Copy</button>
+              </div>
+            </div>
+          </div>`;
+        }).join('');
+        container.innerHTML = rows;
+        document.querySelectorAll('.deleteBtn').forEach(b => b.addEventListener('click', onDelete));
+        document.querySelectorAll('.copyBtn').forEach(b => b.addEventListener('click', onCopy));
+      } catch (e) {
+        container.innerText = 'Error loading links';
+        console.error(e);
+      }
+    }
+
+    async function onDelete(e){
+      const code = e.currentTarget.dataset.code;
+      if (!confirm('Delete '+code+'?')) return;
+      const res = await fetch('/api/links/'+code, { method: 'DELETE' });
+      if (res.status === 204) {
+        loadLinks();
+      } else {
+        alert('Delete failed');
+      }
+    }
+    function onCopy(e){
+      const code = e.currentTarget.dataset.code;
+      navigator.clipboard.writeText(location.origin + '/' + code);
+      alert('Copied: ' + location.origin + '/' + code);
+    }
+
+    document.getElementById('createForm').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const url = document.getElementById('url').value.trim();
+      const code = document.getElementById('code').value.trim();
+      document.getElementById('createMsg').innerText = '';
+      document.getElementById('createBtn').disabled = true;
+      try {
+        const payload = { url };
+        if (code) payload.code = code;
+        const res = await fetch('/api/links', { method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify(payload) });
+        if (res.status === 201) {
+          document.getElementById('createMsg').innerText = 'Created successfully';
+          document.getElementById('url').value = '';
+          document.getElementById('code').value = '';
+          loadLinks();
+        } else if (res.status === 409) {
+          const j = await res.json();
+          document.getElementById('createMsg').innerText = j.error || 'Conflict';
+        } else {
+          const j = await res.json();
+          document.getElementById('createMsg').innerText = j.error || 'Error';
+        }
+      } catch (e) {
+        document.getElementById('createMsg').innerText = 'Network error';
+      } finally {
+        document.getElementById('createBtn').disabled = false;
+      }
+    });
+
+    document.getElementById('search').addEventListener('input', (e) => {
+      const q = e.target.value.toLowerCase();
+      const items = [...document.querySelectorAll('#linksContainer > div')];
+      items.forEach(div => {
+        const text = div.innerText.toLowerCase();
+        div.style.display = text.includes(q) ? '' : 'none';
+      });
+    });
+
+    loadLinks();
+  </script>
+</body>
+</html>
